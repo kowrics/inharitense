@@ -1,0 +1,186 @@
+{% extends 'base.html' %}
+{% set control_view = view|default('adjustments') %}
+{# Who sees what. Backend can tighten these later; the markup only reads `me.role`. #}
+{% set can_decide = me.role in ('Finance','Super User','Admin') %}
+{% set can_request = me.role in ('Super User','Admin','Inventory Manager','Encoder') %}
+{% set approval_view = can_decide or not can_request %}
+{% set show_toggle = can_decide and can_request %}
+{% set n_pending = disposals|selectattr('status','equalto','Pending Finance Approval')|list|length %}
+{% set n_approved = disposals|selectattr('status','equalto','Approved')|list|length %}
+{% set n_rejected = disposals|selectattr('status','in',['Rejected','Declined'])|list|length %}
+{% block title %}{% if control_view == 'disposals' %}{{ 'Asset Disposal' if approval_view else 'Disposal Request' }}{% else %}Stock Corrections{% endif %}{% endblock %}
+{% block eyebrow %}LIVE OPERATIONS{% endblock %}
+{% block heading %}{% if control_view == 'disposals' %}{{ 'Asset Disposal' if approval_view else 'Disposal Request' }}{% else %}Stock Corrections{% endif %}{% endblock %}
+{% block subtitle %}{% if control_view == 'disposals' %}{% if approval_view and can_request %}Submit asset disposal requests and review pending approvals.{% elif approval_view %}Review asset disposal requests. Inventory quantities are reduced only after approval.{% else %}Submit asset disposal requests and track your requests.{% endif %}{% else %}Manage inventory corrections and approval requests.{% endif %}{% endblock %}
+{% block content %}
+<div class="workspace-tabbed" data-workspace="asset-controls">
+    {% if control_view == 'disposals' %}
+    {# ===================== ASSET DISPOSAL ===================== #}
+    {% if show_toggle %}
+    <nav class="figma-tabs mode-tabs" data-ui-tabs="disposal-mode" aria-label="Disposal mode">
+        <button type="button" class="figma-tab is-active" data-tab-target="queue">Approval Queue</button>
+        <button type="button" class="figma-tab" data-tab-target="request">New Request</button>
+    </nav>
+    {% endif %}
+
+    {% if approval_view %}
+    <div class="disposal-approval" {% if show_toggle %}data-tab-panel="queue" data-tabset="disposal-mode"{% endif %}>
+        <div class="disposal-counters" role="group" aria-label="Disposal request summary">
+            <div class="counter-card pending"><b>{{ '%02d'|format(n_pending) }}</b><span>Pending Approval</span></div>
+            <div class="counter-card approved"><b>{{ '%02d'|format(n_approved) }}</b><span>Approved</span></div>
+            <div class="counter-card rejected"><b>{{ '%02d'|format(n_rejected) }}</b><span>Declined</span></div>
+        </div>
+
+        <div class="disposal-grid">
+            <section class="figma-surface disposal-queue">
+                <div class="figma-panel-head"><div class="figma-panel-title"><span class="figma-iconbox">▧</span><div><small class="panel-eyebrow">ASSET MANAGEMENT</small><h2>Disposal Approval Queue</h2><p>Review and manage asset disposal requests.</p></div></div></div>
+                <div class="figma-table-shell" data-paginate="8" data-page-key="disposals">
+                    <table class="disposal-table"><thead><tr><th>Reference</th><th>Item</th><th>Qty</th><th>Status</th></tr></thead><tbody>
+                    {% for d in disposals %}
+                    {% set tone = 'pending' if d.status=='Pending Finance Approval' else 'completed' if d.status=='Approved' else 'rejected' %}
+                    <tr id="disposal-{{d.id}}" tabindex="0" data-disposal-row
+                        data-did="{{d.id}}" data-ref="{{d.reference_no}}" data-item="{{d.item_name}}" data-item-no="{{d.item_no}}"
+                        data-category="{{d.category|default('')}}" data-qty="{{d.quantity}}" data-current="{{d.current_qty|default('')}}" data-unit="{{d.unit|default('')}}"
+                        data-by="{{d.requester}}" data-reason="{{d.reason}}" data-date="{{d.requested_at}}"
+                        data-status="{{d.status}}" data-tone="{{tone}}" data-label="{{'Pending' if tone=='pending' else d.status|replace('Rejected','Declined')}}"
+                        data-decided-by="{{d.decision_maker or ''}}" data-note="{{d.decision_note or ''}}"
+                        data-decision-url="{{url_for('disposal_decision',did=d.id)}}">
+                        <td><strong>{{d.reference_no}}</strong></td>
+                        <td>{{d.item_name}}<small>{{d.item_no}}</small>{% if d.category %}<span class="cat-badge">{{d.category}}</span>{% endif %}</td>
+                        <td>{{d.quantity}}</td>
+                        <td><span class="status-pill {{tone}}" title="{{d.status}}">{{'Pending' if tone=='pending' else d.status|replace('Rejected','Declined')}}</span></td>
+                    </tr>
+                    {% else %}<tr><td colspan="4" class="empty">No disposal requests have been recorded.</td></tr>{% endfor %}
+                    </tbody></table>
+                </div>
+            </section>
+
+            <aside class="figma-surface disposal-review" id="disposalReview" aria-live="polite">
+                <div class="review-empty" data-review-empty>
+                    <span class="figma-iconbox">▧</span>
+                    <h2>Review Disposal Request</h2>
+                    <p>Select a request from the queue to review its details.</p>
+                </div>
+                <form class="review-body" method="post" data-decision-form hidden>
+                    <input type="hidden" name="_csrf" value="{{csrf_token()}}">
+                    <input type="hidden" name="decision_note" value="">
+                    <div class="review-head"><h2>Review Disposal Request</h2><span class="status-pill" data-r="status"></span></div>
+                    <h3 class="review-name" data-r="item"></h3>
+                    <p class="review-sub" data-r="itemno"></p>
+                    <hr class="review-rule">
+                    <dl class="review-rows">
+                        <div><dt>Reference</dt><dd data-r="ref"></dd></div>
+                        <div><dt>Category</dt><dd data-r="category"></dd></div>
+                        <div><dt>Current Quantity</dt><dd data-r="current"></dd></div>
+                        <div><dt>Requested Disposal</dt><dd data-r="qty"></dd></div>
+                        <div><dt>Unit</dt><dd data-r="unit"></dd></div>
+                        <div><dt>Requested By</dt><dd data-r="by"></dd></div>
+                        <div><dt>Date Requested</dt><dd data-r="date"></dd></div>
+                    </dl>
+                    <div class="review-reason"><span>Reason for Disposal</span><p data-r="reason"></p></div>
+                    <div class="review-reason" data-r-decided hidden><span>Decision</span><p data-r="decided"></p></div>
+                    {% if can_decide %}
+                    <div class="review-buttons" data-review-actions>
+                        <button type="submit" name="decision" value="reject" class="btn-reject">Decline Disposal</button>
+                        <button type="submit" name="decision" value="approve" class="btn-approve">Approve Disposal</button>
+                    </div>
+                    {% endif %}
+                </form>
+            </aside>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if can_request %}
+    <div class="disposal-request" {% if show_toggle %}data-tab-panel="request" data-tabset="disposal-mode" hidden{% endif %}>
+        <div class="request-layout">
+            <section class="figma-surface my-requests">
+                <div class="figma-panel-title"><span class="figma-iconbox">▣</span><div><small class="panel-eyebrow">ASSET MANAGEMENT</small><h2>My Requests</h2><p>View the status of your submitted disposal requests.</p></div></div>
+                <div class="my-request-list" data-paginate="6" data-items=".my-request" data-page-key="mine" data-paginate-fixed>
+                    {% for d in disposals if d.requester == me.name %}
+                    {% set tone = 'pending' if d.status=='Pending Finance Approval' else 'completed' if d.status=='Approved' else 'rejected' %}
+                    <article class="my-request" id="my-disposal-{{d.id}}">
+                        <div class="my-request-top"><h3>{{d.item_name}}</h3><span class="status-pill {{tone}}" title="{{d.status}}">{{'pending' if tone=='pending' else d.status|replace('Rejected','Declined')|lower}}</span></div>
+                        <p>{{d.item_no}} · {{d.item_name}} · Qty {{d.quantity}}</p>
+                        {% if d.category %}<span class="cat-badge">{{d.category}}</span>{% endif %}
+                        <time datetime="{{d.requested_at}}">{{d.requested_at[:10]}}</time>
+                        {% if d.decision_note %}<small class="my-request-note">{{d.decision_note}}</small>{% endif %}
+                    </article>
+                    {% else %}<div class="empty">You have not submitted any disposal requests yet.</div>{% endfor %}
+                </div>
+            </section>
+
+            <section class="figma-surface new-request">
+                <div class="figma-panel-title request-title"><span class="request-plus" aria-hidden="true">＋</span><div><h2>New Disposal Request</h2><p>Select an item and provide the necessary details</p></div></div>
+                <form method="post" action="{{url_for('disposal_request')}}" class="disposal-form" id="disposalForm" data-draft-form="asset-disposal" novalidate
+                      data-notice-eyebrow="Asset Disposal" data-notice-title="Disposal Request">
+                    <input type="hidden" name="_csrf" value="{{csrf_token()}}">
+                    <div class="request-fields">
+                        <label class="fx">Item
+                            <select name="inventory_id" id="disposalItem" required>
+                                <option value="">Choose inventory item</option>
+                                {% for i in items %}<option value="{{i.id}}" data-name="{{i.name}}" data-item-no="{{i.item_no}}" data-category="{{i.category|default('')}}" data-qty="{{i.qty}}" data-unit="{{i.unit|default('')}}">{{i.item_no}} · {{i.name}}</option>{% endfor %}
+                            </select>
+                        </label>
+                        <label class="fx">Quantity to dispose
+                            <input type="number" name="quantity" id="disposalQty" min="1" step="1" inputmode="numeric" placeholder="Enter Quantity" required>
+                        </label>
+                    </div>
+                    <div class="item-details" id="itemDetails">
+                        <div class="item-details-main">
+                            <div class="item-details-title"><span class="info-dot" aria-hidden="true">!</span>Selected Item Details</div>
+                            <b data-i="name">SELECT ITEM</b>
+                            <span data-i="category">CATEGORY</span>
+                            <small data-i="ref">REFERENCE</small>
+                        </div>
+                        <div class="item-details-qty"><span>Current Quantity</span><b data-i="qty">0</b><small>AVAILABLE</small></div>
+                    </div>
+                    <label class="fx full">Reason for disposal
+                        <textarea name="reason" id="disposalReason" rows="3" minlength="5" maxlength="100" required></textarea>
+                    </label>
+                    <div class="char-count"><span id="reasonCount">0</span> / 100</div>
+                    <div class="form-actions">
+                        <button type="button" class="btn-pill-secondary" data-reset-form>Cancel</button>
+                        <button type="submit" class="btn-soft">Submit Request</button>
+                    </div>
+                </form>
+            </section>
+        </div>
+    </div>
+    {% endif %}
+
+    {% else %}
+    {# ===================== STOCK CORRECTIONS ===================== #}
+    <section class="figma-surface">
+        <div class="figma-panel-head"><div class="figma-panel-title"><span class="figma-iconbox">⚖</span><div><small class="panel-eyebrow">ASSET MANAGEMENT</small><h2>Inventory Correction Queue</h2><p>Review and manage inventory quantity corrections from audits and authorized requests.</p></div></div>
+        {% if me.role in ('Super User','Admin','Encoder') %}<button class="btn-soft" type="button" data-modal-open="adjustmentRequestDialog">＋ &nbsp;Add Adjustment</button>{% endif %}</div>
+        <div class="figma-table-shell" data-paginate="8" data-page-key="adjustments">
+            <table><thead><tr><th>Reference</th><th>Item</th><th>Recorded</th><th>Proposed</th><th>Reason</th><th>Status</th><th>Requested By</th><th>Decision</th></tr></thead><tbody>
+            {% for a in adjustments %}<tr id="adjustment-{{a.id}}"><td><strong>{{a.reference_no}}</strong></td><td>{{a.item_no}}<small>{{a.item_name}}</small></td><td>{{a.expected_qty}}</td><td>{{a.proposed_qty}}</td><td>{{a.reason}}</td><td><span class="status-pill {{'pending' if a.status=='Pending Manager Approval' else 'completed' if a.status=='Approved' else 'rejected'}}">{{a.status|replace('Rejected','Declined')}}</span></td><td>{{a.requester}}</td><td>
+                {% if a.status=='Pending Manager Approval' and me.role in ('Inventory Manager','Super User','Admin') %}<form method="post" action="{{url_for('adjustment_decision',aid=a.id)}}" class="decision-inline" data-decision-form data-notice-eyebrow="Stock Corrections"><input type="hidden" name="_csrf" value="{{csrf_token()}}"><input type="hidden" name="decision_note" value=""><button name="decision" value="approve" class="pill-approve">Approve</button><button name="decision" value="reject" class="pill-reject">Decline</button></form>{% else %}<span>{{a.decision_maker or '—'}}</span>{% if a.decision_note %}<small>{{a.decision_note}}</small>{% endif %}{% endif %}
+            </td></tr>{% else %}<tr><td colspan="8" class="empty">No stock adjustments have been requested.</td></tr>{% endfor %}
+            </tbody></table>
+        </div>
+        <p class="figma-note">Inventory balances are not changed when an adjustment is requested. An authorized Inventory Manager must approve the proposal first. Approved adjustments are recorded in the stock movement audit.</p>
+    </section>
+    {% endif %}
+</div>
+
+{% if me.role in ('Super User','Admin','Encoder') %}
+<dialog id="adjustmentRequestDialog" class="figma-dialog correction-dialog" data-ui-modal>
+    <form method="dialog" class="dialog-x"><button aria-label="Close" class="secondary" value="cancel">×</button></form>
+    <small class="panel-eyebrow">STOCK CORRECTIONS</small>
+    <h2 class="dialog-title">Request Stock Correction</h2>
+    <form method="post" action="{{url_for('adjustment_request')}}" class="disposal-form dialog-form" data-draft-form="stock-adjustment" novalidate
+          data-notice-eyebrow="Stock Corrections" data-notice-title="Request Stock Correction">
+        <input type="hidden" name="_csrf" value="{{csrf_token()}}">
+        <label class="fx full">Inventory item<select name="inventory_id" required><option value="">Choose inventory item</option>{% for i in items %}<option value="{{i.id}}">{{i.item_no}} · {{i.name}} (Current: {{i.qty}})</option>{% endfor %}</select></label>
+        <label class="fx full">Proposed total quantity<input type="number" name="proposed_qty" min="0" step="1" inputmode="numeric" required></label>
+        <label class="fx full">Reason<textarea name="reason" rows="3" minlength="5" maxlength="1000" required placeholder="Explain the reason for this correction"></textarea></label>
+        <div class="form-actions single"><button type="submit" class="btn-soft wide">Add Correction</button></div>
+        <p class="figma-note">An approval is required before any stock balance changes.</p>
+    </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{url_for('static',filename='js/asset-controls-ui.js')}}" defer></script>{% endblock %}
