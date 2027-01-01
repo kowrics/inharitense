@@ -239,9 +239,12 @@ def logout():
     if current_user():audit('Signed out of the inventory system')
     session.clear();return redirect(url_for('login'))
 
-@app.route('/')
+@app.route('/session/keepalive', methods=['GET'])
 @login_required
-def dashboard():return render_template('dashboard.html',data=dashboard_payload())
+def session_keepalive():
+    session.modified = True
+    return jsonify({'success': True})
+
 @app.route('/inventory')
 @login_required
 def inventory_page():
@@ -450,5 +453,5 @@ def server_error(e):logger.exception('Unhandled application error');return rende
 
 init_db()
 
-if __name__=='__main__':
-    app.run(host=os.environ.get('HOST','127.0.0.1'),port=int(os.environ.get('PORT',5000)),debug=False)
+if __name__ == '__main__':
+    app.run(host=os.environ.get('HOST','127.0.0.1'),port=int(os.environ.get('PORT',5000)),debug=True)

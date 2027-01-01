@@ -1,0 +1,97 @@
+{% extends 'base.html' %}
+{% block heading %}<span data-greeting>Welcome</span>, {{ me.name.split()[0] }}<script>(function(){var h=new Date().getHours(),s=document.currentScript.previousElementSibling;if(s)s.textContent=h<5?'Good evening':h<12?'Good morning':h<18?'Good afternoon':'Good evening';})();</script>{% endblock %}
+{% block subtitle %}Here’s what’s happening with your inventory today.{% endblock %}
+{% block content %}
+
+<div class="dashboard-kpis">
+    <a class="metric-card" href="{{ url_for('inventory_page' if me.role in ('Super User','Encoder','Admin','Inventory Manager') else 'reports_v4' if me.role=='Report Generator' else 'requests_page') }}">
+        <span class="metric-icon green">▣</span>
+        <span><small>Total Items</small><b>{{ data.total_items }}</b><em>{{ data.categories }} categories</em></span>
+    </a>
+    <a class="metric-card" href="{{ url_for('inventory_page' if me.role in ('Super User','Encoder','Admin','Inventory Manager') else 'reports_v4' if me.role=='Report Generator' else 'requests_page') }}">
+        <span class="metric-icon amber">△</span>
+        <span><small>Low Stock</small><b>{{ data.low }}</b><em>Items need attention</em></span>
+    </a>
+    <a class="metric-card" href="{{ url_for('assignments_page' if me.role in ('Super User','Encoder','Admin','Inventory Manager','Employee') else 'inventory_page' if me.role=='Encoder' else 'reports_v4') }}">
+        <span class="metric-icon blue">▤</span>
+        <span><small>Pending Actions</small><b>{{ data.pending }}</b><em>Awaiting your role</em></span>
+    </a>
+    {% if me.role in ('Super User','Encoder','Report Generator') %}
+    <a class="metric-card" href="{{ url_for('requisitions_page' if me.role in ('Super User','Encoder','Admin','Inventory Manager') else 'inventory_page' if me.role=='Encoder' else 'reports_v4') }}">
+        <span class="metric-icon mint">↗</span>
+        <span><small>Pending Requisitions</small><b>{{ data.pending_all }}</b><em>For processing</em></span>
+    </a>
+    {% else %}
+    <a class="metric-card" href="{{ url_for('assignments_page' if me.role in ('Super User','Encoder','Admin','Inventory Manager','Employee') else 'inventory_page' if me.role=='Encoder' else 'reports_v4') }}">
+        <span class="metric-icon mint">✓</span>
+        <span><small>My Items</small><b>View</b><em>Assigned inventory</em></span>
+    </a>
+    {% endif %}
+</div>
+
+<div class="dashboard-grid dashboard-primary">
+    <section class="panel dashboard-panel overview-panel">
+        <div class="panel-head">
+            <div><h3>Inventory Overview</h3><small>On-hand stock compared with minimum levels</small></div>
+            <span class="live-chip"><i></i> Live</span>
+        </div>
+        <div class="chart-tall"><canvas id="categoryChart"></canvas></div>
+    </section>
+
+    <section class="panel dashboard-panel condition-panel">
+        <div class="panel-head"><div><h3>Item Condition</h3><small>Current inventory health</small></div></div>
+        <div class="health modern-health">
+            <div class="donut-wrap"><canvas id="healthChart"></canvas><div class="donut-center"><b id="healthPct">0%</b><small>healthy</small></div></div>
+            <div class="health-list">
+                <div><i class="g"></i>Healthy <b id="hHealthy">0</b></div>
+                <div><i class="y"></i>Low stock <b id="hReorder">0</b></div>
+                <div><i class="r"></i>Out of stock <b id="hOut">0</b></div>
+            </div>
+        </div>
+    </section>
+
+    <section class="panel dashboard-panel activity-panel dashboard-activity">
+        <div class="panel-head"><div><h3>Recent Activity</h3><small>Latest inventory events</small></div><span id="movementCount" class="count-pill">0 movements</span></div>
+        <div id="activity" class="activity"></div>
+    </section>
+</div>
+
+<div class="dashboard-grid dashboard-secondary">
+    <section class="panel dashboard-panel movement-panel">
+        <div class="panel-head"><div><h3>Inventory Movement</h3><small>Stock IN and OUT activity</small></div><span class="muted">Updated <span id="lastUpdate">now</span></span></div>
+        <div class="chart-medium"><canvas id="movementChart"></canvas></div>
+    </section>
+
+    <section class="panel dashboard-panel attention-panel">
+        <div class="panel-head"><div><h3>Items Requiring Attention</h3><small>Low and out-of-stock inventory</small></div><a href="{{ url_for('inventory_page' if me.role in ('Super User','Encoder','Admin','Inventory Manager') else 'reports_v4' if me.role=='Report Generator' else 'requests_page') }}">View all</a></div>
+        <div class="attention-list">
+            {% set ns = namespace(shown=0) %}
+            {% for c in data.category_levels %}
+                {% if c.qty <= c.min and ns.shown < 6 %}
+                <div class="attention-row">
+                    <span><b>{{ c.category }}</b><small>Category stock level</small></span>
+                    <strong>{{ c.qty }} / {{ c.min }}</strong>
+                    <em class="status {{ 'low' if c.qty else 'out' }}">{{ 'Low Stock' if c.qty else 'Out' }}</em>
+                </div>
+                {% set ns.shown = ns.shown + 1 %}
+                {% endif %}
+            {% endfor %}
+            {% if ns.shown == 0 %}<div class="empty">Everything is above its minimum stock level.</div>{% endif %}
+        </div>
+    </section>
+</div>
+
+<div class="quick-actions panel">
+    <div><div class="eyebrow">QUICK ACTIONS</div><h3>What do you need to do?</h3></div>
+    <div class="quick-action-links">
+        <a href="{{ url_for('inventory_page' if me.role in ('Super User','Encoder','Admin','Inventory Manager') else 'reports_v4' if me.role=='Report Generator' else 'requests_page') }}">▦ Manage Inventory</a>
+        <a href="{{ url_for('assignments_page' if me.role in ('Super User','Encoder','Admin','Inventory Manager','Employee') else 'inventory_page' if me.role=='Encoder' else 'reports_v4') }}">✓ Assignments</a>
+        {% if me.role in ('Super User','Encoder','Report Generator') %}
+        <a href="{{ url_for('reports_v4' if me.role in ('Super User','Report Generator') else 'inventory_page') }}">▤ Generate Report</a>
+        <a href="{{ url_for('inventory_audit_page' if me.role in ('Super User','Encoder','Admin','Inventory Manager') else 'reports_v4') }}">◎ Inventory Audit</a>
+        {% endif %}
+    </div>
+</div>
+
+{% endblock %}
+{% block scripts %}<script>window.DASH={{ data|tojson }};initDashboard();</script>{% endblock %}
